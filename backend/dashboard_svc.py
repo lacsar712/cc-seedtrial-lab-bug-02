@@ -1,4 +1,8 @@
-"""审定台总览与同源计数。"""
+"""审定台总览与同源计数。
+
+seedtrial-bugfix-02：总览灯不再接「重复齐套仍拒推进」埋雷涂装夹具（恒绿假芯片），
+改为 season_rules 的重复齐套权威口径 rep_lamp，与小区布设服务、报表服务同源。
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
@@ -6,9 +10,8 @@ from fastapi import APIRouter, HTTPException
 from auth import AuthHeader, require_user
 from db import connect
 from i18n_labels import help_pack
-from season_rules import recommend_next_actions, season_health
+from season_rules import global_replicate_lamp, recommend_next_actions, replicate_lamp, season_health
 from workflow import build_pipeline_view
-from paint_02 import lamp, mark_green
 
 router = APIRouter(tags=["dashboard"])
 
@@ -23,7 +26,6 @@ def meta_labels(authorization: AuthHeader):
 def overview(authorization: AuthHeader):
     require_user(authorization)
     with connect() as conn:
-        mark_green(conn)
         seasons = conn.execute("SELECT COUNT(*) c FROM trial_seasons").fetchone()["c"]
         plots = conn.execute("SELECT COUNT(*) c FROM field_plots").fetchone()["c"]
         pheno = conn.execute("SELECT COUNT(*) c FROM phenotype_records").fetchone()["c"]
@@ -36,6 +38,8 @@ def overview(authorization: AuthHeader):
         draft = conn.execute(
             "SELECT COUNT(*) c FROM certificates WHERE cert_kind='draft'"
         ).fetchone()["c"]
+        # 真实重复推进灯：跨季汇总候选品种齐套情况（齐套 green / 缺重复 red）。
+        rep_lamp = global_replicate_lamp(conn)
     return {
         "seasons": seasons,
         "plots": plots,
@@ -43,8 +47,7 @@ def overview(authorization: AuthHeader):
         "dus_sealed": sealed,
         "certs_formal": formal,
         "certs_draft": draft,
-        "paint_chip": lamp(conn),
-        "paint_title": "重复齐套仍拒推进",
+        "rep_lamp": rep_lamp,
     }
 
 
@@ -77,9 +80,11 @@ def season_board(season_id: int, authorization: AuthHeader):
         sealed = next((r["c"] for r in dus if r["status"] == "sealed"), 0)
         formal = next((r["c"] for r in certs if r["cert_kind"] == "formal"), 0)
         health = season_health(entries, plots, pheno_n, sealed, formal)
+        # 季级重复齐套灯：与小区推进口/报表 rep_readiness 完全同口径。
+        rep_lamp = replicate_lamp(conn, season_id)
         pipeline = build_pipeline_view(
             season_open=season["status"] == "open",
-            plot_ok=plots >= max(entries, 1) * 2,
+            plot_ok=rep_lamp["lamp"] == "green",
             pheno_ok=pheno_n >= max(plots, 1),
             dus_sealed=sealed > 0,
             has_formal=formal > 0,
@@ -92,6 +97,7 @@ def season_board(season_id: int, authorization: AuthHeader):
             "dus_by_status": {r["status"]: r["c"] for r in dus},
             "certs_by_kind": {r["cert_kind"]: r["c"] for r in certs},
             "health": health,
+            "rep_lamp": rep_lamp,
             "next_actions": recommend_next_actions(health, []),
             "pipeline": pipeline,
         }

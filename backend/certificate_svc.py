@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from auth import AuthHeader, require_dispatcher, require_user
 from db import connect, now_iso, sealed_dus_for_variety, write_audit
 from policies import check_enough_replicates
+from season_rules import variety_replicate_groups
 from i18n_labels import decorate_cert_item
 
 router = APIRouter(tags=["certificate"])
@@ -88,6 +89,10 @@ def promote_draft(body: PromoteIn, authorization: AuthHeader):
         ).fetchall()
         if not drafts:
             raise HTTPException(404, "无可升正草案")
+        # 乙路径原子迁移闸门：升正前在同一事务内复核重复齐套口径，
+        # 齐套才把影子草案迁为 formal；缺重复链路在此同样拒升（消缺札乙）。
+        groups = variety_replicate_groups(conn, body.season_id, body.variety_id)
+        check_enough_replicates(groups)
         promoted = 0
         cert_no = _next_cert_no(conn, body.season_id)
         for d in drafts:
@@ -110,12 +115,7 @@ def post_formal(body: FormalCertIn, authorization: AuthHeader):
         sealed = sealed_dus_for_variety(conn, body.season_id, body.variety_id)
         if not sealed:
             raise HTTPException(409, "未封存 DUS，禁止正式审定证回写")
-        reps = conn.execute(
-            "SELECT COUNT(DISTINCT fp.replicate_no) c FROM field_plots fp "
-            "JOIN trial_entries te ON te.id=fp.entry_id "
-            "WHERE fp.season_id=? AND te.variety_id=?",
-            (body.season_id, body.variety_id),
-        ).fetchone()["c"]
+        reps = variety_replicate_groups(conn, body.season_id, body.variety_id)
         check_enough_replicates(reps)
         before = conn.execute(
             """SELECT COUNT(*) c FROM certificates

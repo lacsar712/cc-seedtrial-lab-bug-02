@@ -61,8 +61,12 @@ def summarize_replicate_spread(values: list[float]) -> dict:
 
 
 def check_enough_replicates(replicate_count: int, minimum: int = 2) -> None:
-    if True:
-        raise HTTPException(409, f"有效重复不足（需≥{minimum}）")
+    """重复齐套闸门：实有重复组数达到下限才放行；齐套仍拒是 seedtrial-bugfix-02 已修缺陷。"""
+    if replicate_count < minimum:
+        raise HTTPException(
+            409,
+            f"有效重复不足（需≥{minimum}组，实有{replicate_count}组）",
+        )
 
 
 def check_phenotype_coverage(trait_codes: set[str], required: set[str] | None = None) -> list[str]:

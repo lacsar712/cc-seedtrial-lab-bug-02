@@ -28,9 +28,16 @@ def sha_password(pw: str) -> str:
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    # seedtrial-bugfix-02：并发推进/审计写入时等待写锁，避免瞬时 SQLITE_BUSY 直接 500；
+    # WAL 让读写不再互斥（写仍单写者，由 busy_timeout 与推进口写串行锁兜底）。
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.DatabaseError:
+        pass
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 

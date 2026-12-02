@@ -109,3 +109,95 @@ def assert_region_for_crop(crop: str, region: str) -> None:
     if allowed and region not in allowed:
         # 软提示：不硬拒，返回由调用方决定；此处提供校验布尔
         return
+
+
+# ---------------------------------------------------------------------------
+# seedtrial-bugfix-02：重复齐套的唯一权威口径
+# 小区布设服务（推进口/状态）、报表服务（rep_readiness）、审定总览（rep_lamp）、
+# 证书升正（原子迁入前复核）必须共用这里的计数，禁止各写一套导致「齐套仍拒/假红」撕裂。
+# ---------------------------------------------------------------------------
+
+
+def variety_replicate_groups(conn, season_id: int, variety_id: int) -> int:
+    """品种在本季的有效重复组数 = DISTINCT replicate_no（跨该品种全部入试行）。"""
+    row = conn.execute(
+        """SELECT COUNT(DISTINCT fp.replicate_no) AS c
+           FROM field_plots fp
+           JOIN trial_entries te ON te.id = fp.entry_id
+           WHERE fp.season_id = ? AND te.variety_id = ?""",
+        (season_id, variety_id),
+    ).fetchone()
+    return int(row["c"]) if row else 0
+
+
+def candidate_replicate_rows(conn, season_id: int) -> list[dict]:
+    """本季全部候选品种的重复齐套读点（含组数、小区数、ok 判定）。"""
+    rows = conn.execute(
+        """SELECT te.id AS entry_id, te.variety_id, v.code AS variety_code,
+                  v.name AS variety_name,
+                  COUNT(fp.id) AS plot_count,
+                  COUNT(DISTINCT fp.replicate_no) AS replicate_groups
+           FROM trial_entries te
+           JOIN varieties v ON v.id = te.variety_id
+           LEFT JOIN field_plots fp ON fp.entry_id = te.id
+           WHERE te.season_id = ? AND te.entry_role = 'candidate'
+           GROUP BY te.id
+           ORDER BY v.code""",
+        (season_id,),
+    ).fetchall()
+    items: list[dict] = []
+    for r in rows:
+        groups = int(r["replicate_groups"] or 0)
+        items.append(
+            {
+                "entry_id": r["entry_id"],
+                "variety_id": r["variety_id"],
+                "variety_code": r["variety_code"],
+                "variety_name": r["variety_name"],
+                "plot_count": int(r["plot_count"] or 0),
+                "replicate_groups": groups,
+                "min_replicates": MIN_REPLICATES,
+                "replicate_ok": groups >= MIN_REPLICATES,
+            }
+        )
+    return items
+
+
+def replicate_lamp(conn, season_id: int) -> dict:
+    """季级重复推进灯：任一候选重复不足即 red 阻塞；全部齐套才 green 可推进。"""
+    items = candidate_replicate_rows(conn, season_id)
+    blocked = [it["variety_code"] for it in items if not it["replicate_ok"]]
+    blocked_flag = bool(blocked)
+    return {
+        "min_replicates": MIN_REPLICATES,
+        "items": items,
+        "advance_blocked": blocked_flag,
+        "blocked_codes": blocked,
+        "lamp": "red" if blocked_flag else "green",
+        "label": "重复未齐·推进阻塞" if blocked_flag else "重复齐套·可推进",
+    }
+
+
+def global_replicate_lamp(conn) -> dict:
+    """总览页全局灯：跨全部试验季汇总候选品种齐套情况。"""
+    seasons = conn.execute("SELECT id FROM trial_seasons ORDER BY id").fetchall()
+    blocked_codes: list[str] = []
+    ready = 0
+    total = 0
+    for s in seasons:
+        lamp = replicate_lamp(conn, s["id"])
+        for it in lamp["items"]:
+            total += 1
+            if it["replicate_ok"]:
+                ready += 1
+            else:
+                blocked_codes.append(it["variety_code"])
+    return {
+        "lamp": "red" if blocked_codes else "green",
+        "label": "存在重复未齐品种·推进阻塞" if blocked_codes else "全部候选重复齐套·可推进",
+        "advance_blocked": bool(blocked_codes),
+        "blocked_codes": blocked_codes,
+        "ready_candidates": ready,
+        "candidate_total": total,
+        "min_replicates": MIN_REPLICATES,
+    }

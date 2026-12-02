@@ -47,6 +47,7 @@ createApp({
     const coverageRows = ref([]);
     const fieldbook = ref(null);
     const readyQueue = ref([]);
+    const plotReadiness = ref(null);
     const loginForm = ref({ username: "dispatcher", password: "seedtrial" });
     const seasonForm = ref({ code: "", crop: "水稻", region: "", year: 2026 });
     const phenoForm = ref({ plot_id: null, trait_code: "T-PH", value_num: 100 });
@@ -81,6 +82,7 @@ createApp({
       varieties.value = (await api.get("/api/trials/varieties")).items;
       traits.value = (await api.get("/api/traits")).items;
       await loadPlots();
+      await loadPlotReadiness();
       await loadPheno();
       dusList.value = (await api.get("/api/dus")).items;
       certificates.value = (await api.get("/api/certificates")).items;
@@ -112,6 +114,28 @@ createApp({
     async function loadSeasonBoard() {
       if (!selectedSeason.value) return;
       seasonBoard.value = await api.get(`/api/dashboard/season/${selectedSeason.value}`);
+    }
+    async function loadPlotReadiness() {
+      if (!selectedSeason.value) { plotReadiness.value = null; return; }
+      try {
+        plotReadiness.value = await api.get(`/api/plots/replicate_status/${selectedSeason.value}`);
+      } catch (e) { flashErr(e); }
+    }
+    async function advancePlot(varietyId) {
+      try {
+        const r = await api.post("/api/plots/advance", {
+          season_id: selectedSeason.value,
+          variety_id: varietyId,
+          conclusion: "重复齐套推进（小区布设·影子草案）",
+        });
+        flashOk(`小区推进已受理：影子草案 #${r.draft_id}，${r.replicate_groups} 组重复齐套；正式证栏未动，请到证书页升正`);
+        await loadPlotReadiness();
+        certificates.value = (await api.get("/api/certificates")).items;
+        overview.value = await api.get("/api/dashboard/overview");
+        await loadSeasonBoard();
+        locks.value = (await api.get("/api/locks")).items;
+        audits.value = (await api.get("/api/audit/logs")).items;
+      } catch (e) { flashErr(e); }
     }
     async function createSeason() {
       try {
@@ -169,8 +193,12 @@ createApp({
           season_id: certForm.value.season_id,
           variety_id: certForm.value.variety_id,
         });
-        flashOk("草案已升正");
+        flashOk("草案已原子升正（升正前已复核重复齐套）");
         certificates.value = (await api.get("/api/certificates")).items;
+        overview.value = await api.get("/api/dashboard/overview");
+        await loadSeasonBoard();
+        await loadPlotReadiness();
+        audits.value = (await api.get("/api/audit/logs")).items;
       } catch (e) { flashErr(e); }
     }
     async function acquireLock() {
@@ -238,6 +266,7 @@ createApp({
     watch(selectedSeason, async () => {
       if (!authed.value) return;
       await loadPlots();
+      await loadPlotReadiness();
       await loadPheno();
       await loadSeasonBoard();
       if (tab.value === 10) await loadFieldbook();
@@ -258,8 +287,10 @@ createApp({
       overview, seasons, varieties, plots, traits, phenotypes, dusList, certificates,
       locks, audits, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
       lockKey, compareVarietyId, compareResult, matrixRows, coverageRows, fieldbook, readyQueue,
+      plotReadiness,
       loginForm, seasonForm, phenoForm, dusForm, certForm,
-      doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, formatMap, formatMeans,
+      doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, loadPlotReadiness,
+      advancePlot, formatMap, formatMeans,
       createSeason, closeSeason, savePheno, saveDus, sealDus, draftCert, postFormalCert, promoteCert,
       acquireLock, releaseLock, pingMolab, pingWeather, loadCompare, loadMatrix, loadFieldbook, loadReadyQueue,
     };

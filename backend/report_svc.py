@@ -7,8 +7,25 @@ from auth import AuthHeader, require_user
 from db import connect
 from models import TRAIT_CODES
 from policies import check_phenotype_coverage, dus_pillar_labels
+from season_rules import replicate_lamp
 
 router = APIRouter(tags=["report"])
+
+
+@router.get("/api/reports/season/{season_id}/rep_readiness")
+def rep_readiness(season_id: int, authorization: AuthHeader):
+    """报表侧重复齐套/推进拒口径（seedtrial-bugfix-02 联改点之二）。
+
+    与小区布设 /api/plots/replicate_status、总览 /api/dashboard/season/{id}
+    的 rep_lamp 共用 season_rules.replicate_lamp 同一计数，杜绝齐套仍拒假红。
+    """
+    require_user(authorization)
+    with connect() as conn:
+        season = conn.execute("SELECT * FROM trial_seasons WHERE id=?", (season_id,)).fetchone()
+        if not season:
+            raise HTTPException(404, "试验季不存在")
+        lamp = replicate_lamp(conn, season_id)
+    return {"season": dict(season), **lamp}
 
 
 @router.get("/api/reports/season/{season_id}/coverage")

@@ -169,3 +169,17 @@ tr.draft td { background: rgba(196,163,90,.05); }
 .grow { flex: 1; }
 .min-h-screen { min-height: 100vh; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+/* seedtrial-bugfix-02：重复齐套推进灯（真实数据驱动，替代 paint 涂装） */
+.sub-head { margin: 1.2rem 0 .6rem; font-size: 1rem; }
+.rep-lamp-head { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.rep-lamp-head h3 { margin: 0; }
+.rep-lamp-line { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin: .4rem 0 .7rem; }
+.rep-lamp-title { font-weight: 700; }
+.rep-lamp-sub { font-size: .78rem; color: var(--muted); margin-top: .25rem; }
+.rep-lamp-card.lamp-green { border-color: rgba(79, 148, 92, .65); box-shadow: inset 0 0 0 1px rgba(79, 148, 92, .25); }
+.rep-lamp-card.lamp-green .v { color: #7fc98c; }
+.rep-lamp-card.lamp-red { border-color: rgba(192, 86, 86, .7); box-shadow: inset 0 0 0 1px rgba(192, 86, 86, .28); }
+.rep-lamp-card.lamp-red .v { color: #e08a8a; }
+tr.rep-blocked-row td { background: rgba(192, 86, 86, .07); }
+.rep-lamp-panel .btn.sm { white-space: nowrap; }
